@@ -12,7 +12,8 @@ launch <- proc.time()
 usage <- function() cat(
   "Usage: Rscript run_experiment.R --lane policy [options]\n",
   "Ordinary FIML policy null calibration with paired diagnostic geometries;\n",
-  "each geometry arm also records the generalized (sandwich) score test.\n",
+  "each geometry arm also records the generalized (sandwich) score test, and\n",
+  "satrob is the generalized score test weighted by the saturated sandwich.\n",
   "  --models CSV          Default one_factor_6,two_factor_fmg_10,three_factor_15;\n",
   "                        also bifactor_12,linear_growth_5.\n",
   "  --distributions CSV   Default normal,ig2; also vm1,ig1,vm2.\n",
@@ -130,13 +131,18 @@ syntax_table <- list(
     paste0("y", 1:5, " ~ 0*1", collapse = "\n"), sep = "\n"))
 arms <- list(obsH0_exp = c("observed", "expected"), expH0_exp = c("expected", "expected"),
              obsH1_obsH1 = c("observed-h1", "observed-h1"), obsH1_exp = c("observed-h1", "expected"))
-ordinary_models <- samplers <- list()
+ordinary_models <- saturated_models <- samplers <- list()
+saturated_syntax <- function(ov) {
+  pairs <- outer(ov, ov, paste, sep = " ~~ ")[upper.tri(diag(length(ov)), diag = TRUE)]
+  paste(c(pairs, paste(ov, "~ 1")), collapse = "\n")
+}
 prepare_models <- function() {
   for (id in opts$models) {
     model <- models[[id]]
     prototype <- as.data.frame(matrix(numeric(), 0, model$p, dimnames = list(NULL, model$ov)))
     ordinary_models[[id]] <<- magmaan_model(syntax_table[[id]], prototype = prototype,
       identification = if (id %in% c("three_factor_15", "bifactor_12")) "std.lv" else "marker")
+    saturated_models[[id]] <<- magmaan_model(saturated_syntax(model$ov), prototype = prototype)
     normal <- sem_calibrate_sampler(model, "normal")
     fit <- magmaan(ordinary_models[[id]], as.data.frame(sem_draw(model, normal, 2000L,
                        sem_seed(opts$seed_base + match(id, all_models)))), estimator = "FIML")
@@ -172,7 +178,9 @@ empty_rep <- function(cell, rep_id, seed) {
       out[[paste0(arm, suffix, "_reason")]] <- ""
     }
   }
-  for (stage in c("fit", "policy", "mlr", names(arms), "total")) out[[paste0(stage, "_seconds")]] <- NA_real_
+  out <- c(out, list(satrob_stat = NA_real_, satrob_df = NA_real_, p_satrob_std = NA_real_,
+                     satrob_std_reason = "", satrob_error = "", satrob_sat_converged = NA))
+  for (stage in c("fit", "policy", "mlr", names(arms), "satrob", "total")) out[[paste0(stage, "_seconds")]] <- NA_real_
   out
 }
 one_rep <- function(cell, rep_id) {
@@ -245,6 +253,24 @@ one_rep <- function(cell, rep_id) {
         out[[paste0(arm, "_rob_condition")]] <- z$sandwich_condition
       } else out[[paste0(arm, "_rob_reason")]] <- "sandwich unavailable"
     })
+    # Generalized score test with the saturated sandwich Omega-hat = A^-1 B A^-1
+    # of the main text: v = R' A^-1 g with A the saturated observed information,
+    # weighted by R' Omega-hat R and referred to chi-square(df). B uses casewise
+    # scores at the saturated fit (the LR's H1), not at the fitted model.
+    attempt("satrob", {
+      sat <- magmaan(saturated_models[[cell$model_id]], as.data.frame(X), estimator = "FIML")
+      out$satrob_sat_converged <- isTRUE(as_lab_fit(sat)$converged)
+      comp <- magmaanlab::score_components(as_lab_fit(fit), sensitivity = "observed-h1",
+                                           metric = "observed-h1")
+      A <- comp$sensitivity; K <- comp$nuisance; L <- comp$directions
+      G <- L - K %*% solve(crossprod(K, A %*% K), crossprod(K, A %*% L))
+      u <- drop(crossprod(G, comp$score))
+      rows_sat <- magmaanlab::scores(as_lab_fit(sat), space = "saturated")$rows
+      stat <- sum(u * solve(crossprod(rows_sat %*% G), u))
+      out$satrob_stat <- stat; out$satrob_df <- length(u)
+      if (out$satrob_sat_converged) out$p_satrob_std <- stats::pchisq(stat, length(u), lower.tail = FALSE)
+      else out$satrob_std_reason <- "saturated fit not converged"
+    })
     out$policy_matches_obsH0 <- if (all(is.finite(c(out$score_stat, out$obsH0_exp_stat))))
       abs(out$score_stat - out$obsH0_exp_stat) <= 1e-6 * max(1, abs(out$score_stat)) else NA
   }
@@ -309,8 +335,8 @@ rates <- statistics <- timing <- list()
 for (j in seq_len(nrow(grid))) {
   cell <- grid[j, ]; z <- rows[rows$cell_id == cell$cell_id, , drop = FALSE]
   descriptors <- cell[setdiff(names(cell), "reps")]
-  for (arm in c("score", "lr", "mlr", names(arms))) {
-    refs <- if (arm == "mlr") "yuan.bentler.mplus" else if (arm %in% names(arms)) c("sb", "peba4", "rob") else c("std", "sb", "peba4")
+  for (arm in c("score", "lr", "mlr", names(arms), "satrob")) {
+    refs <- if (arm == "satrob") "std" else if (arm == "mlr") "yuan.bentler.mplus" else if (arm %in% names(arms)) c("sb", "peba4", "rob") else c("std", "sb", "peba4")
     for (ref in refs) {
       p <- z[[if (arm == "mlr") "p_mlr" else paste0("p_", arm, "_", ref)]]
       # Every arm conditions on the same converged fits; diagnostics could
@@ -340,7 +366,7 @@ write_csv(do.call(rbind, timing), file.path(results, "timing.csv"))
 commit <- tryCatch(system2("git", c("-C", shQuote(study_dir), "rev-parse", "HEAD"),
                            stdout = TRUE, stderr = FALSE), error = function(e) character())
 if (!length(commit) || !is.null(attr(commit, "status"))) commit <- Sys.getenv("MAGMAAN_RUN_COMMIT", "unknown")
-counts <- table(factor(failures$component, levels = c("fit", "policy", "mlr", names(arms))))
+counts <- table(factor(failures$component, levels = c("fit", "policy", "mlr", names(arms), "satrob")))
 complete <- vapply(seq_len(nrow(grid)), function(j)
   sum(rows$cell_id == grid$cell_id[j]) == grid$reps[j], logical(1))
 cpu <- proc.time() - launch
