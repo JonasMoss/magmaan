@@ -11,7 +11,8 @@ set_single_threaded_math()
 launch <- proc.time()
 usage <- function() cat(
   "Usage: Rscript run_experiment.R --lane policy [options]\n",
-  "Ordinary FIML policy null calibration with paired diagnostic geometries.\n",
+  "Ordinary FIML policy null calibration with paired diagnostic geometries;\n",
+  "each geometry arm also records the generalized (sandwich) score test.\n",
   "  --models CSV          Default one_factor_6,two_factor_fmg_10,three_factor_15;\n",
   "                        also bifactor_12,linear_growth_5.\n",
   "  --distributions CSV   Default normal,ig2; also vm1,ig1,vm2.\n",
@@ -161,8 +162,10 @@ empty_rep <- function(cell, rep_id, seed) {
       out[[paste0(arm, "_rank")]] <- NA_real_
       out[[paste0(arm, "_eig_mean")]] <- NA_real_
       out[[paste0(arm, "_error")]] <- ""
+      out[[paste0(arm, "_rob_stat")]] <- NA_real_
+      out[[paste0(arm, "_rob_condition")]] <- NA_real_
     }
-    refs <- if (arm == "mlr") "" else if (arm %in% names(arms)) c("sb", "peba4") else c("std", "sb", "peba4")
+    refs <- if (arm == "mlr") "" else if (arm %in% names(arms)) c("sb", "peba4", "rob") else c("std", "sb", "peba4")
     for (ref in refs) {
       suffix <- if (ref == "") "" else paste0("_", ref)
       out[[paste0("p_", arm, suffix)]] <- NA_real_
@@ -233,6 +236,14 @@ one_rep <- function(cell, rep_id) {
       out[[paste0("p_", arm, "_peba4")]] <- magmaanlab:::infer_fmg_test(
         z$statistic_effective, z$df, z$eigenvalues, method = "peba", param = 4)$p_value
       out[[paste0(arm, "_eig_mean")]] <- mean(z$eigenvalues)
+      # Generalized (covariance-standardized) score test: the projected score
+      # weighted by its uncentered casewise meat, referred to chi-square(df).
+      # It depends on the sensitivity (projection) but not on the metric.
+      if (isTRUE(z$sandwich_available)) {
+        out[[paste0(arm, "_rob_stat")]] <- z$statistic_sandwich
+        out[[paste0("p_", arm, "_rob")]] <- z$p_sandwich
+        out[[paste0(arm, "_rob_condition")]] <- z$sandwich_condition
+      } else out[[paste0(arm, "_rob_reason")]] <- "sandwich unavailable"
     })
     out$policy_matches_obsH0 <- if (all(is.finite(c(out$score_stat, out$obsH0_exp_stat))))
       abs(out$score_stat - out$obsH0_exp_stat) <= 1e-6 * max(1, abs(out$score_stat)) else NA
@@ -299,7 +310,7 @@ for (j in seq_len(nrow(grid))) {
   cell <- grid[j, ]; z <- rows[rows$cell_id == cell$cell_id, , drop = FALSE]
   descriptors <- cell[setdiff(names(cell), "reps")]
   for (arm in c("score", "lr", "mlr", names(arms))) {
-    refs <- if (arm == "mlr") "yuan.bentler.mplus" else if (arm %in% names(arms)) c("sb", "peba4") else c("std", "sb", "peba4")
+    refs <- if (arm == "mlr") "yuan.bentler.mplus" else if (arm %in% names(arms)) c("sb", "peba4", "rob") else c("std", "sb", "peba4")
     for (ref in refs) {
       p <- z[[if (arm == "mlr") "p_mlr" else paste0("p_", arm, "_", ref)]]
       # Every arm conditions on the same converged fits; diagnostics could
