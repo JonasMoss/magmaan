@@ -42,6 +42,20 @@ current experiment summary. The
 replication, and benchmark.
 
 
+## Installation
+
+Install both R packages from r-universe:
+
+```r
+install.packages(c("magmaanlab", "magmaan"),
+  repos = c("https://jonasmoss.r-universe.dev", "https://cloud.r-project.org"))
+```
+
+Installing from source needs R >= 4.3 and a C++23 compiler.
+See [GitHub releases](https://github.com/JonasMoss/magmaan/releases) for release
+notes and source archives.
+
+
 ## Speed
 
 Estimate-only fits are commonly one to two orders of magnitude faster than

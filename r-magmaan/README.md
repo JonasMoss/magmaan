@@ -78,17 +78,10 @@ Barrier fits report every inference component unavailable with reason
 Install `magmaanlab` first (`just r-dev` or `just r-install`), then this
 package (`just r-magmaan`); `just r-magmaan-test` runs the tests.
 
-The 0.1.0 simulation prerelease pairs `magmaan` 0.1.0 with `magmaanlab` 0.1.0;
-the development version carries the 0.2.0 API described here (see NEWS).
-Development is unfinished. Remaining bugs need fixing, and coverage of the main
-estimators and inferential procedures needs completing and validating before
-a finished release. Version 0.1.0 is a snapshot for supported simulations;
-the inference limits above still apply. See the
-[remaining work](../project/backlog/todo.md#release-plan).
-
-Install the two source archives from the same release snapshot, compiled package
-first. The ordinary package declares the minimum compatible lab version;
-pin both versions for a simulation run.
+For user installation instructions, see the top-level
+[Installation section](../README.md#installation). Pin both package versions
+for a simulation run. Development is unfinished, and the inference limits above
+still apply. See the [remaining work](../project/backlog/todo.md#release-plan).
 
 For repeatable extraction:
 
