@@ -7,6 +7,7 @@
 
 #include "../oracle.hpp"
 #include "magmaan/estimate/frontier/finpml.hpp"
+#include "magmaan/estimate/fiml.hpp"
 
 namespace {
 namespace fp = magmaan::estimate::finpml;
@@ -118,4 +119,58 @@ TEST_CASE("FINPML rejects unsupported observations with a typed error") {
   auto partial = raw;
   partial.mask.front()(0, 1) = 0;
   unsupported(partial);
+}
+
+
+TEST_CASE("FINPML moments and matrix HC2 Gamma match fixtures") {
+  for (const std::string name : {"normal_n400", "skewed_n500"}) {
+    CAPTURE(name);
+    const auto ref = fixture(name);
+    const auto raw = data(ref);
+    for (std::size_t j = 0; j < ref["fits"].size(); ++j) {
+      const auto& run = ref["fits"][j];
+      CAPTURE(j);
+      const fp::Radius radius = j < 2 ? fp::Radius{fp::FixedC{0.0}} :
+          fp::Radius{fp::Lambda{run["lambda"].get<double>()}};
+      const auto fitted = fp::fit(raw, 0, {1, 2, 3}, radius,
+                                  {.hc2 = run["hc2"].get<bool>()});
+      REQUIRE_MESSAGE(fitted, (fitted ? "" : fitted.error().detail));
+      const auto& fit = fitted->fits.front();
+      const auto means = run["mean"].get<std::vector<double>>();
+      const Eigen::Map<const Eigen::VectorXd> expected_mean(
+          means.data(), static_cast<Index>(means.size()));
+      const MatrixXd expected_cov = matrix(run["cov"]);
+      const MatrixXd expected_gamma = matrix(run["Gamma"]);
+      CHECK((fit.mean - expected_mean).norm() / expected_mean.norm() < 1e-7);
+      CHECK((fit.cov - expected_cov).norm() / expected_cov.norm() < 1e-7);
+      if (j >= 2) {
+        CHECK((fit.gamma - expected_gamma).norm() / expected_gamma.norm() < 1e-5);
+      }
+    }
+  }
+}
+
+TEST_CASE("FINPML C zero matches converged saturated EM moments and influence") {
+  namespace fiml = magmaan::estimate::fiml;
+  for (const std::string name : {"normal_n400", "skewed_n500"}) {
+    CAPTURE(name);
+    const auto raw = data(fixture(name));
+    const auto fitted = fp::fit(raw, 0, {1, 2, 3}, fp::FixedC{0.0});
+    REQUIRE_MESSAGE(fitted, (fitted ? "" : fitted.error().detail));
+    const auto& fit = fitted->fits.front();
+    const auto pack = fiml::fiml_pack(raw);
+    REQUIRE(pack);
+    fiml::FIMLH1Options options;
+    options.parameter_tol = 1e-12;
+    const auto h1 = fiml::fiml_h1_moments(raw, *pack, options);
+    REQUIRE(h1);
+    const auto em = fiml::saturated_em_moments(raw, *pack, *h1);
+    REQUIRE(em);
+    const auto rows = fiml::saturated_em_moment_influence(raw, *pack, *h1, *em);
+    REQUIRE(rows);
+    CHECK((fit.mean - em->mean.front()).cwiseAbs().maxCoeff() < 1e-8);
+    CHECK((fit.cov - em->cov.front()).cwiseAbs().maxCoeff() < 1e-8);
+    CHECK((fit.influence - static_cast<double>(fit.n) * *rows)
+              .cwiseAbs().maxCoeff() < 1e-6);
+  }
 }

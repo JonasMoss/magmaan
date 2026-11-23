@@ -9,6 +9,7 @@
 #include <utility>
 
 #include <Eigen/Cholesky>
+#include <Eigen/Eigenvalues>
 #include <Eigen/SparseCholesky>
 
 namespace magmaan::estimate::finpml {
@@ -486,8 +487,239 @@ PathPoint point(const Problem& p, const Solution& solution) {
           Eigen::Map<const MatrixXd>(solution.theta.data(), p.d, p.K).transpose()};
 }
 
-FinpmlStage1 result(const Problem& p, const Solution& s, double C) {
-  return {point(p, s), C, s.iterations, s.eval.barrier, p.floor, p.options};
+// Takahashi recursion for the entries of A^-1 selected by the Cholesky
+// band. Each case needs only the 4-by-4 coefficient blocks in its own span.
+MatrixXd selected_inverse(const Factor& factor, Index bandwidth) {
+  const SparseMatrix& L = factor.matrixL().nestedExpression();
+  MatrixXd inverse = MatrixXd::Zero(bandwidth, L.cols());
+  for (Index i = L.cols() - 1; i >= 0; --i) {
+    const double diagonal = L.coeff(i, i);
+    const Index end = std::min(i + bandwidth, L.cols());
+    for (Index j = end - 1; j >= i; --j) {
+      double value = j == i ? 1 / diagonal : 0;
+      for (SparseMatrix::InnerIterator it(L, i); it; ++it) {
+        const Index k = it.row();
+        if (k <= i) continue;
+        value -= it.value() * inverse(std::abs(j - k), std::min(j, k));
+      }
+      inverse(j - i, i) = value / diagonal;
+    }
+  }
+  return inverse;
+}
+
+MatrixXd local_inverse(const Problem& p, const BasisRow& row,
+                       const MatrixXd& inverse) {
+  MatrixXd out = MatrixXd::Zero(p.d, p.d);
+  for (Index j = 0; j < 4; ++j) {
+    for (Index i = 0; i < 4; ++i) {
+      const double weight = row.value(i) * row.value(j);
+      for (Index y = 0; y < p.d; ++y) {
+        for (Index x = 0; x < p.d; ++x) {
+          const Index a = (row.first + i) * p.d + x;
+          const Index b = (row.first + j) * p.d + y;
+          out(x, y) += weight * inverse(std::abs(a - b), std::min(a, b));
+        }
+      }
+    }
+  }
+  return out;
+}
+
+fit_expected<VectorXd> adjust_hc2(const MatrixXd& C, const MatrixXd& M,
+                                 const VectorXd& score) {
+  // A Cholesky square root differs from the symmetric square root by an
+  // orthogonal factor, under which the spectral transform is equivariant.
+  const Eigen::LLT<MatrixXd> root(C);
+  if (root.info() != Eigen::Success) {
+    return fail(FitError::Kind::NumericIssue, "HC2 sufficient covariance is singular");
+  }
+  const MatrixXd L = root.matrixL();
+  const Eigen::SelfAdjointEigenSolver<MatrixXd> eig(L.transpose() * M * L);
+  if (eig.info() != Eigen::Success) {
+    return fail(FitError::Kind::NumericIssue, "HC2 leverage eigensolve failed");
+  }
+  const VectorXd multiplier =
+      (1.0 - eig.eigenvalues().array().min(0.9)).rsqrt();
+  return VectorXd(L * (eig.eigenvectors() * (multiplier.array() *
+      (eig.eigenvectors().transpose() * root.matrixL().solve(score)).array()).matrix()));
+}
+
+struct MomentEntry {
+  Index row;
+  Index col;
+  Index precision;
+};
+
+fit_expected<FinpmlStage1> result(const Problem& p, const Solution& s, double C) {
+  FinpmlStage1 out;
+  static_cast<PathPoint&>(out) = point(p, s);
+  out.C = C;
+  out.iterations = s.iterations;
+  out.barrier_logdet = s.eval.barrier;
+  out.floor = p.floor;
+  out.options = p.options;
+  out.n = p.u.size();
+  const bool zero = std::isinf(s.lambda);
+  const Index r = p.p + 1;
+  const Index q = r + r * (r + 1) / 2;
+  const Index params = zero ? p.d + p.p : s.theta.size();
+
+  // Translate raw-column-order moment rows into internal U/ordered-V positions.
+  std::vector<Index> internal(size(r));
+  for (Index j = 0; j < r; ++j) internal[size(p.columns[size(j)])] = j;
+  std::vector<MomentEntry> entries;
+  for (Index j = 0; j < r; ++j) {
+    for (Index i = j; i < r; ++i) {
+      const auto a = internal[size(i)];
+      const auto b = internal[size(j)];
+      Index precision = -1;
+      if (a > 0 && b > 0) {
+        const Index row = std::max(a, b) - 1;
+        const Index col = std::min(a, b) - 1;
+        precision = col * p.p - col * (col + 1) / 2 + row;
+      }
+      entries.push_back({a, b, precision});
+    }
+  }
+
+  MatrixXd jacobian = MatrixXd::Zero(q, params);
+  MatrixXd null_hessian = MatrixXd::Zero(params, zero ? params : 0);
+  MatrixXd raw(out.n, q);
+  MatrixXd scores = MatrixXd::Zero(out.n, p.d);
+  std::vector<MatrixXd> case_cov;
+  if (p.options.hc2) case_cov.resize(size(out.n));
+  const MatrixXd I = MatrixXd::Identity(p.d, p.d);
+  for (Index i = 0; i < out.n; ++i) {
+    const auto& row = p.basis[size(i)];
+    const VectorXd eta = zero
+        ? VectorXd(p.null_natural.col(0) + p.u(i) * p.null_natural.col(1))
+        : natural(p, row, s.theta);
+    MatrixXd L = precision_matrix(p, eta);
+    const Eigen::LLT<MatrixXd> llt(L);
+    if (llt.info() != Eigen::Success) {
+      return fail(FitError::Kind::NonPositiveDefiniteSigma, "invalid fitted precision");
+    }
+    const auto cond = conditional(p, eta, std::move(L), llt);
+    const MatrixXd covariance = sufficient_covariance(p, cond);
+    VectorXd mean(r);
+    mean(0) = p.u(i);
+    mean.tail(p.p) = cond.mean;
+    MatrixXd d = MatrixXd::Zero(q, p.d);
+    for (Index j = 0; j < r; ++j) {
+      const Index a = internal[size(j)];
+      raw(i, j) = mean(a);
+      if (a > 0) d.row(j) = covariance.row(a - 1);
+    }
+    for (Index j = 0; j < q - r; ++j) {
+      const auto [a, b, k] = entries[size(j)];
+      raw(i, r + j) = mean(a) * mean(b);
+      if (k >= 0) {
+        raw(i, r + j) += cond.covariance(a - 1, b - 1);
+        d.row(r + j) = (-2.0 / p.entries[size(k)].weight()) * covariance.row(p.p + k);
+      } else if (a != b) {
+        d.row(r + j) = p.u(i) * covariance.row(std::max(a, b) - 1);
+      }
+    }
+    if (zero) {
+      jacobian.leftCols(p.d) += d;
+      jacobian.rightCols(p.p) += p.u(i) * d.leftCols(p.p);
+      if (p.observed[size(i)]) {
+        MatrixXd Z(p.d, params);
+        Z.leftCols(p.d) = I;
+        Z.rightCols(p.p) = p.u(i) * I.leftCols(p.p);
+        null_hessian.noalias() += Z.transpose() * covariance * Z;
+      }
+    } else {
+      for (Index j = 0; j < 4; ++j) {
+        jacobian.middleCols((row.first + j) * p.d, p.d) += row.value(j) * d;
+      }
+    }
+    if (p.observed[size(i)]) {
+      scores.row(i) = residual_score(p, cond, i).transpose();
+      if (p.options.hc2) case_cov[size(i)] = covariance;
+    }
+  }
+  const VectorXd mean = raw.colwise().mean();
+  out.influence = raw.rowwise() - mean.transpose();
+
+  MatrixXd transport;
+  MatrixXd inverse;
+  if (zero) {
+    const Eigen::LLT<MatrixXd> factor(null_hessian);
+    if (factor.info() != Eigen::Success) {
+      return fail(FitError::Kind::NumericIssue, "null moment Hessian is singular");
+    }
+    transport = factor.solve(jacobian.transpose()).transpose();
+    if (p.options.hc2) inverse = factor.solve(MatrixXd::Identity(params, params));
+  } else {
+    const Factor factor(sparse_band(s.eval.hessian));
+    if (factor.info() != Eigen::Success) {
+      return fail(FitError::Kind::NumericIssue, "moment Hessian is singular");
+    }
+    transport = factor.solve(jacobian.transpose()).transpose();
+    if (p.options.hc2) inverse = selected_inverse(factor, s.eval.hessian.rows());
+  }
+
+  for (Index i : p.complete) {
+    VectorXd score = scores.row(i);
+    const auto& row = p.basis[size(i)];
+    if (p.options.hc2) {
+      MatrixXd M;
+      if (zero) {
+        MatrixXd Z(p.d, params);
+        Z.leftCols(p.d) = I;
+        Z.rightCols(p.p) = p.u(i) * I.leftCols(p.p);
+        M = Z * inverse * Z.transpose();
+      } else {
+        M = local_inverse(p, row, inverse);
+      }
+      auto adjusted = adjust_hc2(case_cov[size(i)], M, score);
+      if (!adjusted) return std::unexpected(adjusted.error());
+      score = std::move(*adjusted);
+    }
+    if (zero) {
+      out.influence.row(i).noalias() +=
+          (transport.leftCols(p.d) * score + p.u(i) *
+           transport.rightCols(p.p) * score.head(p.p)).transpose();
+    } else {
+      for (Index k = 0; k < 4; ++k) {
+        out.influence.row(i).noalias() += row.value(k) *
+            score.transpose() * transport.middleCols((row.first + k) * p.d, p.d).transpose();
+      }
+    }
+  }
+
+  out.mean.resize(r);
+  out.cov.resize(r, r);
+  Index k = 0;
+  for (Index j = 0; j < r; ++j) {
+    const Index b = internal[size(j)];
+    out.mean(j) = p.center(b) + p.scale(b) * mean(j);
+    for (Index i = j; i < r; ++i, ++k) {
+      const Index a = internal[size(i)];
+      const double units = p.scale(a) * p.scale(b);
+      out.cov(i, j) = out.cov(j, i) = units * (mean(r + k) - mean(i) * mean(j));
+      out.influence.col(r + k) -=
+          mean(i) * out.influence.col(j) + mean(j) * out.influence.col(i);
+      out.influence.col(r + k) *= units;
+    }
+  }
+  for (Index j = 0; j < r; ++j) out.influence.col(j) *= p.scale(internal[size(j)]);
+  const MatrixXd centered = out.influence.rowwise() - out.influence.colwise().mean();
+  out.gamma = centered.transpose() * centered / static_cast<double>(out.n);
+  if (!out.gamma.allFinite() || !out.cov.allFinite() || !out.mean.allFinite()) {
+    return fail(FitError::Kind::NumericIssue, "nonfinite moments or influence");
+  }
+  return out;
+}
+
+fit_expected<void> append_result(const Problem& p, const Solution& solution,
+                                 double c, Result& out) {
+  auto fit = result(p, solution, c);
+  if (!fit) return std::unexpected(fit.error());
+  out.fits.push_back(std::move(*fit));
+  return {};
 }
 
 Solution null_fit(const Problem& p) {
@@ -536,7 +768,9 @@ fit_expected<void> radius_path(const Problem& p, const std::vector<double>& radi
   }
   const auto baseline = null_fit(p);
   if (positive.empty()) {
-    for (double c : radii) out.fits.push_back(result(p, baseline, c));
+    for (double c : radii) {
+      if (auto added = append_result(p, baseline, c, out); !added) return added;
+    }
     return {};
   }
   const auto [min_radius, max_radius] = std::ranges::minmax(positive);
@@ -565,14 +799,15 @@ fit_expected<void> radius_path(const Problem& p, const std::vector<double>& radi
   }
   for (double c : radii) {
     if (c == 0) {
-      out.fits.push_back(result(p, baseline, c));
+      if (auto added = append_result(p, baseline, c, out); !added) return added;
       continue;
     }
     const double target = c * c;
     const auto bound = std::ranges::lower_bound(
         grid, target, {}, [](const Solution& node) { return node.eval.J; });
     if (bound == grid.begin() || bound == grid.end() || bound->eval.J == target) {
-      out.fits.push_back(result(p, bound == grid.end() ? grid.back() : *bound, c));
+      if (auto added = append_result(p, bound == grid.end() ? grid.back() : *bound, c, out);
+          !added) return added;
       continue;
     }
     if (bound->lambda == 0) {
@@ -580,17 +815,17 @@ fit_expected<void> radius_path(const Problem& p, const std::vector<double>& radi
       auto nearby = penalized(p, 1e-16, bound->theta);
       if (!nearby) return std::unexpected(nearby.error());
       if (nearby->eval.J <= target) {
-        out.fits.push_back(result(p, *bound, c));
+        if (auto added = append_result(p, *bound, c, out); !added) return added;
         continue;
       }
       auto solved = refine(p, target, *nearby, *(bound - 1));
       if (!solved) return std::unexpected(solved.error());
-      out.fits.push_back(result(p, *solved, c));
+      if (auto added = append_result(p, *solved, c, out); !added) return added;
       continue;
     }
     auto solved = refine(p, target, *bound, *(bound - 1));
     if (!solved) return std::unexpected(solved.error());
-    out.fits.push_back(result(p, *solved, c));
+    if (auto added = append_result(p, *solved, c, out); !added) return added;
   }
   return {};
 }
@@ -610,7 +845,8 @@ fit_expected<Result> fit(const data::RawData& raw, Index u,
     }
     auto solved = penalized(*p, lambda->value, p->initial);
     if (!solved) return std::unexpected(solved.error());
-    out.fits.push_back(result(*p, *solved, std::sqrt(solved->eval.J)));
+    if (auto added = append_result(*p, *solved, std::sqrt(solved->eval.J), out);
+        !added) return std::unexpected(added.error());
   } else if (const auto* fixed = std::get_if<FixedC>(&radius)) {
     if (auto ok = radius_path(*p, {fixed->value}, false, out); !ok) {
       return std::unexpected(ok.error());

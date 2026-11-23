@@ -40,6 +40,13 @@ struct FinpmlStage1 : PathPoint {
   double barrier_logdet = 0.0;
   Eigen::MatrixXd floor;
   Options options;
+  Eigen::VectorXd mean;
+  Eigen::MatrixXd cov;
+  Eigen::Index n = 0;
+  // Casewise rows on the sqrt(n) scale, in [mean; vech(cov)] order.
+  Eigen::MatrixXd influence;
+  // Centered N-divisor covariance of the influence rows.
+  Eigen::MatrixXd gamma;
 };
 
 struct Result {
