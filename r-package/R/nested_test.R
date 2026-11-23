@@ -456,6 +456,18 @@ robust_nested_lrt <- function(fit_H1, fit_H0, data = NULL,
   policy_route <- missing(method) && match.arg(convention) == "magmaan"
   pair <- .inference_pair(fit_H1, fit_H0, data)
   fit_H1 <- pair$H1; fit_H0 <- pair$H0; data <- pair$data
+  finpml_H1 <- inherits(fit_H1$stage1, "magmaan_finpml_stage1")
+  finpml_H0 <- inherits(fit_H0$stage1, "magmaan_finpml_stage1")
+  if (finpml_H1 || finpml_H0) {
+    if (!finpml_H1 || !finpml_H0)
+      stop("FINPML nested inference requires two FINPML fits", call. = FALSE)
+    if (!is.null(data) || !is.null(weight) || !is.null(h1_reference_regularization) ||
+        !missing(method) || match.arg(gamma) != "empirical" ||
+        match.arg(convention) != "magmaan")
+      stop("FINPML nested inference uses the recorded Stage-1 Gamma and the RLS projector difference",
+           call. = FALSE)
+    return(.finpml_nested(fit_H1, fit_H0))
+  }
   if (policy_route) {
     if (is.list(data) && !is.data.frame(data) &&
         length(data) && all(vapply(data, is.data.frame, logical(1))))
@@ -838,6 +850,13 @@ nestedTest <- function(fit_H1, fit_H0, data = NULL,
                        ud_method = c("2000", "2001"),
                        h1_reference_regularization = NULL,
                        weight = NULL) {
+  if (missing(method) &&
+      (inherits(fit_H1$stage1, "magmaan_finpml_stage1") ||
+       inherits(fit_H0$stage1, "magmaan_finpml_stage1"))) {
+    return(robust_nested_lrt(fit_H1, fit_H0, data, gamma = match.arg(gamma),
+      convention = convention, weight = weight,
+      h1_reference_regularization = h1_reference_regularization))
+  }
   method <- match.arg(method)
   computation <- match.arg(computation)
   convention <- match.arg(convention)
@@ -880,6 +899,9 @@ print.magmaan_nested_test <- function(x, digits = 4L, ...) {
                         "Mean+var adjusted",
                         "Scaled+shifted",
                         "Exact mixture (Imhof)")
+  } else if (identical(method, "finpml_rls")) {
+    rows <- data.frame(stat = x$T_diff, df = x$df_diff, pval = x$p_mixture)
+    rownames(rows) <- "RLS mixture"
   } else {
     rows <- data.frame(stat = x$T_scaled, df = x$df_diff, pval = x$p_value)
     rownames(rows) <- "Scaled difference"

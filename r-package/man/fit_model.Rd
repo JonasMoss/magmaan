@@ -7,7 +7,7 @@ fit_model(model, data, estimator = "ML", groups = NULL, ..., cluster = NULL, ord
     parameterization = "delta", missing = c("listwise", "error", "pairwise"), pd_gamma = c("overlap",
         "nominal"), se = "none", test = "none", W = NULL, optimizer = NULL, control = NULL,
     bounds = NULL, stage2_weight = "nt", dls_a = 0.5, stage1_regularization = NULL,
-    psd = FALSE, covariance = NULL, barrier = NULL, weight = NULL, options = NULL)
+    psd = FALSE, covariance = NULL, barrier = NULL, weight = NULL, options = NULL, stage1 = NULL)
 }
 \arguments{
 \item{model}{Model syntax or a model specification; prepared objects are accepted only by their corresponding interfaces.}
@@ -39,6 +39,8 @@ existing behavior.}
 \item{stage2_weight}{Two-stage fitting weight selector, such as nt or adf.}
 \item{dls_a}{DLS mixing scalar in [0, 1]: zero is normal theory and one is ADF.}
 \item{stage1_regularization}{Optional Stage-1 regularization specification for ML2S.}
+\item{stage1}{Optional single frontier result from \code{\link{finpml_stage1}},
+for unrestricted ML2S with normal-theory weights. Its moments are used in Stage 2.}
 \item{psd}{Whether to constrain model covariance blocks to be positive semidefinite.}
 \item{covariance}{Covariance-domain policy: unrestricted, psd or barrier.}
 \item{barrier}{Barrier options with target and non-negative weight.}

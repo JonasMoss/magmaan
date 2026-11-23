@@ -423,11 +423,15 @@
   sp <- .fmg_ml2s_spectrum(fit, h_step)
   df <- sp$df
   eigvals <- sp$eigvals
-  base_statistics <- c(ml = sp$chisq)
-  if (any(vapply(specs, function(s) identical(s$base, "rls"), logical(1)))) {
-    base_statistics <- c(
-      base_statistics,
-      rls = infer_rls_chi2_fit(fit, model_implied(fit))$statistic)
+  if (inherits(fit$stage1, "magmaan_finpml_stage1")) {
+    base_statistics <- c(rls = sp$chisq)
+  } else {
+    base_statistics <- c(ml = sp$chisq)
+    if (any(vapply(specs, function(s) identical(s$base, "rls"), logical(1)))) {
+      base_statistics <- c(
+        base_statistics,
+        rls = infer_rls_chi2_fit(fit, model_implied(fit))$statistic)
+    }
   }
   rows <- lapply(specs, function(s) {
     res <- infer_fmg_test(base_statistics[[s$base]], df, eigvals,
@@ -768,6 +772,15 @@ fmg_nested <- function(fit_H1, fit_H0, data = NULL, tests = NULL,
   fit_H1 <- pair$H1; fit_H0 <- pair$H0; data <- pair$data
   A.method <- match.arg(A.method)
   tests <- tests %||% .fmg_default_tests_ordinal()
+  if (inherits(fit_H1$stage1, "magmaan_finpml_stage1") ||
+      inherits(fit_H0$stage1, "magmaan_finpml_stage1")) {
+    nested <- robust_nested_lrt(fit_H1, fit_H0, data,
+      gamma = gamma %||% "empirical", weight = weight)
+    specs <- .finpml_fmg_specs(lapply(tests, .fmg_parse_test))
+    spectrum <- list(base_statistics = c(rls = nested$T_diff),
+      df = nested$df_diff, eigvals = nested$eigenvalues)
+    return(.fmg_result_rows_nested(spectrum, specs))
+  }
   complete_ml <- identical(.fmg_fit_estimator(fit_H1), "ML") &&
     identical(.fmg_fit_estimator(fit_H0), "ML") &&
     !.fmg_is_fiml(fit_H1) && !.fmg_is_fiml(fit_H0) &&
@@ -922,7 +935,8 @@ fmg_tests <- function(fit, tests = NULL, data = NULL, weight = NULL,
       stop("fmg_tests(): ML2S FMG uses the fit's own two-stage spectrum; the ",
            "`data` argument is not supported for ML2S fits.", call. = FALSE)
     }
-    specs <- .fmg_adjust_specs_ml2s(specs)
+    specs <- if (inherits(fit$stage1, "magmaan_finpml_stage1"))
+      .finpml_fmg_specs(specs) else .fmg_adjust_specs_ml2s(specs)
     return(.fmg_result_rows_ml2s(fit, specs))
   }
   if (.fmg_is_fiml(fit)) {

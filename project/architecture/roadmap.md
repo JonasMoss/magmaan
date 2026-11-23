@@ -2141,7 +2141,7 @@ an unconstrained gradient test to constrained solutions.
 
 - [Parser, lavaanify, and matrix representation](capabilities/parser.md).
 - [Complete-data ML and inference](capabilities/complete_data_ml.md).
-- [Continuous FIML](capabilities/fiml.md).
+- [Continuous FIML](capabilities/fiml.md), including [frontier FINPML Stage 1](capabilities/fiml.md#finpml-first-stage-frontier).
 - [Two-level (multilevel) ML](capabilities/multilevel_ml.md).
 - [Staged C++ facade](capabilities/cpp_facade.md).
 - [Simulation primitives](capabilities/simulation.md).

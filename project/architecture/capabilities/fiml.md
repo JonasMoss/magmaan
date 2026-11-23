@@ -608,6 +608,28 @@ confirmatory calibration is claimed. FIML lavaan compatibility is composed separ
   probe was removed; its smoke outputs were not calibration evidence.
 
 
+### FINPML first stage (frontier)
+
+TASK-178 implements a single-group, continuous block-MAR first stage in
+`estimate::finpml` and `magmaanlab::finpml_stage1()`. One scalar variable is
+always observed and the remaining variables are observed together. The
+conditional Gaussian natural parameters use cubic B-splines on standardized U
+with an exact banded roughness penalty and a log barrier for the precision
+floor. Callers supply a roughness radius, penalty multiplier, or radius path.
+At radius zero the closed-form Gaussian estimate reproduces saturated EM.
+Stage 1 returns raw-scale moments, analytic casewise influence, and Gamma,
+with optional matrix HC2.
+
+`fit_model(estimator = "ML2S", stage1 = ...)` fits normal-theory ML to those
+moments with a mean structure. It uses expected-bread sandwich standard errors
+and the normal-theory RLS moment quadratic with the model-implied residual
+metric. References are SB, pEBA4, and the full eigenvalue mixture.
+For a nested pair fit to the same Stage 1, the difference statistic uses
+the largest `df0 - df1` eigenvalues of `(U0 - U1) Gamma`, with each projector
+evaluated at its model's fit. EM-based ML2S and FINPML share a Stage-1 moment
+view. The EM-based route retains its saturated metric and compatibility
+statistics.
+
 ### Robust modification indices and releases
 
 TASK-106 uses observed-pattern Hessian sensitivity for nuisance projection,

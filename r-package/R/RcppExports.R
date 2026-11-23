@@ -121,6 +121,18 @@ fit_coordinate_map <- function(partable, sample_stats, start, scaling = "sample_
     .Call(`_magmaanlab_fit_coordinate_map`, partable, sample_stats, start, scaling, center_locations)
 }
 
+finpml_stage1_impl <- function(X, u, v, mode, radius, hc2, interior_knots, complete_distinct, eps, mu) {
+    .Call(`_magmaanlab_finpml_stage1_impl`, X, u, v, mode, radius, hc2, interior_knots, complete_distinct, eps, mu)
+}
+
+finpml_stage2_inference_impl <- function(fit, stage1) {
+    .Call(`_magmaanlab_finpml_stage2_inference_impl`, fit, stage1)
+}
+
+finpml_nested_inference_impl <- function(fit1, fit0, stage1) {
+    .Call(`_magmaanlab_finpml_nested_inference_impl`, fit1, fit0, stage1)
+}
+
 frontier_fit_ml_psd_impl <- function(partable, sample_stats, optimizer = NULL, control = NULL, start_eigen_floor = 1e-6, feasibility_tol = 1e-6, diagonal_preconditioning = TRUE, psd_factor = "triangular") {
     .Call(`_magmaanlab_frontier_fit_ml_psd_impl`, partable, sample_stats, optimizer, control, start_eigen_floor, feasibility_tol, diagonal_preconditioning, psd_factor)
 }

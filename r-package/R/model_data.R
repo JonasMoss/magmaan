@@ -2648,7 +2648,7 @@ fit_model <- function(model, data, estimator = "ML", groups = NULL, ...,
                     bounds = NULL, stage2_weight = "nt", dls_a = 0.5,
                     stage1_regularization = NULL, psd = FALSE,
                     covariance = NULL, barrier = NULL, weight = NULL,
-                    options = NULL) {
+                    options = NULL, stage1 = NULL) {
   # Every argument the caller supplied, recorded as the fit's route before any
   # normalization, so refits replay arguments added later without changes.
   # Omitted arguments stay omitted: some defaults depend on missing().
@@ -2685,6 +2685,11 @@ fit_model <- function(model, data, estimator = "ML", groups = NULL, ...,
   }
   if (!identical(estimator, "ML2S") && !is.null(stage1_regularization)) {
     stop("fit_model(): `stage1_regularization` is only available for estimator = 'ML2S'")
+  }
+  if (!is.null(stage1) && (!identical(estimator, "ML2S") ||
+      !inherits(stage1, "magmaan_finpml_stage1"))) {
+    stop("fit_model(): stage1 must be a single FINPML fit for estimator = 'ML2S'",
+         call. = FALSE)
   }
   if (!is.logical(psd) || length(psd) != 1L || is.na(psd)) {
     stop("fit_model(): `psd` must be TRUE or FALSE")
@@ -2762,7 +2767,8 @@ fit_model <- function(model, data, estimator = "ML", groups = NULL, ...,
       if (supplied_weight) "custom" else switch(estimator, ULS = "uls", GLS = "nt", DWLS = "dwls", RDWLS = "rdwls", WLS = "adf", DLS = "dls")
     if (estimator == "DLS") fit$stage2_dls_a <- dls_a
     fit$options$psd <- psd
-    source <- if (identical(estimator, "ML2S")) "saturated_fiml" else if (identical(estimator, "FIML")) "raw_observed" else if (isTRUE(fit$ordinal)) "polychoric" else if (isTRUE(fit$mixed_ordinal)) "mixed_polyserial" else if (identical(missing, "pairwise")) "pairwise_mcar" else "complete_continuous"
+    source <- if (inherits(fit$stage1, "magmaan_finpml_stage1")) "finpml" else
+      if (identical(estimator, "ML2S")) "saturated_fiml" else if (identical(estimator, "FIML")) "raw_observed" else if (isTRUE(fit$ordinal)) "polychoric" else if (isTRUE(fit$mixed_ordinal)) "mixed_polyserial" else if (identical(missing, "pairwise")) "pairwise_mcar" else "complete_continuous"
     fit <- .finish_covariance_fit(fit, source, covariance, barrier,
         optimizer %||% if (psd) "nlopt-slsqp" else if (!is.null(barrier)) "port" else if (estimator == "GLS" && source == "complete_continuous") "port" else "nlopt-lbfgs")
     if (!is.null(pairwise_stats)) {
@@ -2830,6 +2836,9 @@ fit_model <- function(model, data, estimator = "ML", groups = NULL, ...,
       stop("fit_model(): estimator = 'ML2S' currently supports continuous raw data only")
     }
     if (is.data.frame(data)) data <- df_to_fiml_data(data, spec, group = group_var)
+    if (!is.null(stage1) && (psd || !is.null(barrier))) {
+      stop("fit_model(): FINPML requires unrestricted Stage-2 ML", call. = FALSE)
+    }
     fit <- if (!is.null(barrier)) {
       estimate_two_stage_em_impl(partable_arg(spec), fiml_data_arg(data), kind = "ml",
         optimizer = barrier_optimizer, control = control, covariance_policy = "barrier",
@@ -2841,7 +2850,7 @@ fit_model <- function(model, data, estimator = "ML", groups = NULL, ...,
                             stage2_weight = stage2_weight, dls_a = dls_a)
     } else {
       fit_ml2s(spec, data, optimizer = optimizer, control = control,
-               bounds = bounds,
+               bounds = bounds, stage1 = stage1,
                stage1_regularization = stage1_regularization,
                stage2_weight = stage2_weight, dls_a = dls_a)
     }

@@ -1190,6 +1190,9 @@ inline magmaan::data::MixedOrdinalStats mixed_ordinal_stats_from_arg(Rcpp::List 
 // needs no empirical Stage-1 information or ACOV.
 inline bool saturated_target_from_list(
     Rcpp::List st, magmaan::estimate::fiml::SaturatedMoments& out) {
+  if (st.inherits("magmaan_finpml_stage1")) {
+    Rcpp::stop("This EM-based operation does not support FINPML Stage 1");
+  }
   if (!st.containsElementNamed("mean") || !st.containsElementNamed("cov") ||
       !st.containsElementNamed("n_obs") ||
       Rf_isNull(st["mean"]) || Rf_isNull(st["cov"]) ||

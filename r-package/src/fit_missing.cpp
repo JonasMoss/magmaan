@@ -782,6 +782,8 @@ Rcpp::List infer_ml2s_casewise_influence_ij_fit(
       Rcpp::Named("n_total") = static_cast<double>(r_or->n_total));
 }
 
+Rcpp::List finpml_stage2_inference_impl(Rcpp::List fit, Rcpp::List stage1);
+
 // estimate_two_stage_em_ml_inference() — mirrors
 // estimate::fiml::two_stage_em_ml_inference(). Takes the Stage-2 ML fit on EM
 // moments plus the original raw data used for Stage 1.
@@ -791,6 +793,11 @@ Rcpp::List estimate_two_stage_em_ml_inference(Rcpp::List fit, SEXP raw_data,
                                               double h_step = 1e-4,
                                               std::string stage2_weight = "nt",
                                               double dls_a = 0.5) {
+  if (fit.containsElementNamed("stage1") &&
+      Rf_inherits(fit["stage1"], "magmaan_finpml_stage1")) {
+    if (stage2_weight != "nt") Rcpp::stop("FINPML requires the NT Stage-2 weight");
+    return finpml_stage2_inference_impl(fit, Rcpp::List(fit["stage1"]));
+  }
   Ctx ctx = ctx_from_fit(fit);
   const magmaan::estimate::Estimates est = est_from_fit(fit);
   magmaan::data::RawData raw = fiml_raw_from_arg(ctx.rep, raw_data);

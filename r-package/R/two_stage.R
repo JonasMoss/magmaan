@@ -45,6 +45,15 @@ estimate_two_stage_em_impl <- function(partable, raw_data,
     saturated_em_moments_impl(raw_data, h_step = h_step, control = control)
   } else stage1
 
+  finpml <- inherits(em, "magmaan_finpml_stage1")
+  if (finpml) {
+    if (kind != "ml" || stage2_weight != "nt" || covariance_policy != "ordinary" ||
+        (!is.null(stage1_regularization) && !identical(stage1_regularization, FALSE)))
+      stop("FINPML requires unrestricted Stage-2 ML with the NT weight and no Stage-1 regularization",
+           call. = FALSE)
+    em <- .align_finpml_stage1(em, raw_data)
+  }
+
   stage1_raw <- NULL
   stage1_regularization_diagnostics <- NULL
   if (!is.null(stage1_regularization) &&
@@ -56,14 +65,14 @@ estimate_two_stage_em_impl <- function(partable, raw_data,
     stage1_regularization_diagnostics <- regularized$diagnostics
   }
 
-  n_blocks <- length(em$cov)
+  n_blocks <- if (finpml) 1L else length(em$cov)
   if (n_blocks == 0L)
     stop("estimate_two_stage_em: saturated_em_moments returned no blocks",
          call. = FALSE)
 
-  cov_list  <- em$cov
-  mean_list <- em$mean
-  nobs <- as.integer(em$n_obs)
+  cov_list  <- if (finpml) list(em$cov) else em$cov
+  mean_list <- if (finpml) list(em$mean) else em$mean
+  nobs <- as.integer(if (finpml) em$n else em$n_obs)
 
   sample_stats <- list(S = cov_list, mean = mean_list, nobs = nobs)
   if (identical(covariance_policy, "psd") && !is.null(bounds)) {
@@ -82,7 +91,9 @@ estimate_two_stage_em_impl <- function(partable, raw_data,
   # with the source/transformation and with the fit's retained sample.
   W <- if (weighted_stage2) two_stage_stage2_weight_blocks_impl(em,
     stage2_weight = stage2_weight, dls_a = dls_a) else NULL
-  stage2_input <- list(moments = em[c("mean", "cov", "n_obs", "acov")],
+  stage2_input <- list(moments = if (finpml) {
+      list(mean = mean_list, cov = cov_list, n_obs = nobs, gamma = em$gamma)
+    } else em[c("mean", "cov", "n_obs", "acov")],
     stage2_weight = stage2_weight, dls_a = dls_a, weight_blocks = W,
     covariance_policy = covariance_policy, bounds = b,
     transformation = stage1_regularization)
@@ -133,7 +144,7 @@ estimate_two_stage_em_impl <- function(partable, raw_data,
     fit$stage1_regularization <- stage1_regularization_diagnostics
   }
   fit$raw_data <- raw_data
-  fit <- .finish_covariance_fit(fit, "saturated_fiml",
+  fit <- .finish_covariance_fit(fit, if (finpml) "finpml" else "saturated_fiml",
       if (identical(covariance_policy, "ordinary")) "unrestricted" else covariance_policy,
       barrier = if (identical(covariance_policy, "barrier")) barrier else NULL,
       algorithm = optimizer %||% if (identical(covariance_policy, "psd")) "nlopt-slsqp" else "nlopt-lbfgs")

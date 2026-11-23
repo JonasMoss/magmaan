@@ -1052,7 +1052,7 @@ gates a release unless an exit criterion names it.
 
 ### FINPML first stage (frontier)
 
-- [ ] **M/L — FINPML first stage for two-stage estimation (TASK-178).**
+- [x] **M/L — FINPML first stage for two-stage estimation (TASK-178).**
   Block-MAR first stage: maximum likelihood for the conditional law of the
   incomplete block given a scalar always-observed variable, normal in the
   block with smooth natural parameters inside a roughness ball whose null

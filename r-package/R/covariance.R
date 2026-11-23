@@ -64,7 +64,7 @@
     "observed_patterns" else "covariance_and_means"
   composition$discrepancy <- if (identical(source, "saturated_fiml")) {
     switch(fit$stage2_weight %||% "nt", nt = "ML", uls = "ULS", dwls = "DWLS", "WLS")
-  } else fit$estimator
+  } else if (identical(source, "finpml")) "ML" else fit$estimator
   if (fit$estimator %in% c("ULS", "GLS", "DWLS", "RDWLS", "WLS", "DLS")) {
     composition$weight <- fit$moment_weight %||% switch(fit$estimator,
         ULS = "uls", GLS = "nt", DWLS = "dwls", RDWLS = "rdwls", WLS = "adf", DLS = "dls")

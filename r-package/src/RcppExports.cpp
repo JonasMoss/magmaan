@@ -441,6 +441,51 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// finpml_stage1_impl
+Rcpp::List finpml_stage1_impl(const Eigen::MatrixXd& X, int u, std::vector<int> v, std::string mode, std::vector<double> radius, bool hc2, int interior_knots, bool complete_distinct, double eps, double mu);
+RcppExport SEXP _magmaanlab_finpml_stage1_impl(SEXP XSEXP, SEXP uSEXP, SEXP vSEXP, SEXP modeSEXP, SEXP radiusSEXP, SEXP hc2SEXP, SEXP interior_knotsSEXP, SEXP complete_distinctSEXP, SEXP epsSEXP, SEXP muSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Eigen::MatrixXd& >::type X(XSEXP);
+    Rcpp::traits::input_parameter< int >::type u(uSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type v(vSEXP);
+    Rcpp::traits::input_parameter< std::string >::type mode(modeSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type radius(radiusSEXP);
+    Rcpp::traits::input_parameter< bool >::type hc2(hc2SEXP);
+    Rcpp::traits::input_parameter< int >::type interior_knots(interior_knotsSEXP);
+    Rcpp::traits::input_parameter< bool >::type complete_distinct(complete_distinctSEXP);
+    Rcpp::traits::input_parameter< double >::type eps(epsSEXP);
+    Rcpp::traits::input_parameter< double >::type mu(muSEXP);
+    rcpp_result_gen = Rcpp::wrap(finpml_stage1_impl(X, u, v, mode, radius, hc2, interior_knots, complete_distinct, eps, mu));
+    return rcpp_result_gen;
+END_RCPP
+}
+// finpml_stage2_inference_impl
+Rcpp::List finpml_stage2_inference_impl(Rcpp::List fit, Rcpp::List stage1);
+RcppExport SEXP _magmaanlab_finpml_stage2_inference_impl(SEXP fitSEXP, SEXP stage1SEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type fit(fitSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type stage1(stage1SEXP);
+    rcpp_result_gen = Rcpp::wrap(finpml_stage2_inference_impl(fit, stage1));
+    return rcpp_result_gen;
+END_RCPP
+}
+// finpml_nested_inference_impl
+Rcpp::List finpml_nested_inference_impl(Rcpp::List fit1, Rcpp::List fit0, Rcpp::List stage1);
+RcppExport SEXP _magmaanlab_finpml_nested_inference_impl(SEXP fit1SEXP, SEXP fit0SEXP, SEXP stage1SEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type fit1(fit1SEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type fit0(fit0SEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type stage1(stage1SEXP);
+    rcpp_result_gen = Rcpp::wrap(finpml_nested_inference_impl(fit1, fit0, stage1));
+    return rcpp_result_gen;
+END_RCPP
+}
 // frontier_fit_ml_psd_impl
 Rcpp::List frontier_fit_ml_psd_impl(SEXP partable, Rcpp::List sample_stats, Rcpp::Nullable<Rcpp::String> optimizer, Rcpp::Nullable<Rcpp::List> control, double start_eigen_floor, double feasibility_tol, bool diagonal_preconditioning, std::string psd_factor);
 RcppExport SEXP _magmaanlab_frontier_fit_ml_psd_impl(SEXP partableSEXP, SEXP sample_statsSEXP, SEXP optimizerSEXP, SEXP controlSEXP, SEXP start_eigen_floorSEXP, SEXP feasibility_tolSEXP, SEXP diagonal_preconditioningSEXP, SEXP psd_factorSEXP) {
@@ -4842,6 +4887,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_magmaanlab_fit_wls_snlls_impl", (DL_FUNC) &_magmaanlab_fit_wls_snlls_impl, 6},
     {"_magmaanlab_fit_start_values", (DL_FUNC) &_magmaanlab_fit_start_values, 4},
     {"_magmaanlab_fit_coordinate_map", (DL_FUNC) &_magmaanlab_fit_coordinate_map, 5},
+    {"_magmaanlab_finpml_stage1_impl", (DL_FUNC) &_magmaanlab_finpml_stage1_impl, 10},
+    {"_magmaanlab_finpml_stage2_inference_impl", (DL_FUNC) &_magmaanlab_finpml_stage2_inference_impl, 2},
+    {"_magmaanlab_finpml_nested_inference_impl", (DL_FUNC) &_magmaanlab_finpml_nested_inference_impl, 3},
     {"_magmaanlab_frontier_fit_ml_psd_impl", (DL_FUNC) &_magmaanlab_frontier_fit_ml_psd_impl, 8},
     {"_magmaanlab_frontier_fit_ml_psd_fallback_impl", (DL_FUNC) &_magmaanlab_frontier_fit_ml_psd_fallback_impl, 10},
     {"_magmaanlab_frontier_fit_sphere_impl", (DL_FUNC) &_magmaanlab_frontier_fit_sphere_impl, 17},
