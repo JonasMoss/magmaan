@@ -42,7 +42,7 @@ struct FinpmlStage1 : PathPoint {
   Options options;
   Eigen::VectorXd mean;
   Eigen::MatrixXd cov;
-  Eigen::Index n = 0;
+  std::int64_t n = 0;
   // Casewise rows on the sqrt(n) scale, in [mean; vech(cov)] order.
   Eigen::MatrixXd influence;
   // Centered N-divisor covariance of the influence rows.

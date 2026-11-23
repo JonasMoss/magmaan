@@ -1,4 +1,5 @@
 #include "fiml_internal.hpp"
+#include "magmaan/estimate/stage1_moments.hpp"
 
 namespace magmaan::estimate::fiml {
 namespace internal {
@@ -351,46 +352,7 @@ ml2s_weight_correction_block(const RawData& raw,
 
 post_expected<Eigen::MatrixXd>
 two_stage_gamma_from_acov(const SaturatedMoments& sm, bool se_weighted) {
-  double N = 0.0;
-  Eigen::Index Q = 0;
-  for (std::size_t b = 0; b < sm.cov.size(); ++b) {
-    if (b >= sm.n_obs.size()) {
-      return std::unexpected(make_post_err(PostError::Kind::NumericIssue,
-          "two_stage_em_ml_inference: saturated moment block count mismatch"));
-    }
-    const Eigen::Index p = sm.cov[b].rows();
-    if (sm.cov[b].cols() != p || sm.mean[b].size() != p) {
-      return std::unexpected(make_post_err(PostError::Kind::NumericIssue,
-          "two_stage_em_ml_inference: malformed saturated moments in block " +
-              std::to_string(b)));
-    }
-    if (sm.n_obs[b] <= 0) {
-      return std::unexpected(make_post_err(PostError::Kind::NumericIssue,
-          "two_stage_em_ml_inference: non-positive block sample size"));
-    }
-    Q += p + detail::vech_len(p);
-    N += static_cast<double>(sm.n_obs[b]);
-  }
-  if (sm.acov.rows() != Q || sm.acov.cols() != Q) {
-    return std::unexpected(make_post_err(PostError::Kind::NumericIssue,
-        "two_stage_em_ml_inference: saturated ACOV shape mismatch"));
-  }
-  if (!(N > 0.0)) {
-    return std::unexpected(make_post_err(PostError::Kind::NumericIssue,
-        "two_stage_em_ml_inference: total sample size must be positive"));
-  }
-
-  Eigen::MatrixXd gamma = Eigen::MatrixXd::Zero(Q, Q);
-  Eigen::Index off = 0;
-  for (std::size_t b = 0; b < sm.cov.size(); ++b) {
-    const Eigen::Index p = sm.cov[b].rows();
-    const Eigen::Index q = p + detail::vech_len(p);
-    const double n = static_cast<double>(sm.n_obs[b]);
-    const double scale = se_weighted ? (n * n / N) : n;
-    gamma.block(off, off, q, q) = scale * sm.acov.block(off, off, q, q);
-    off += q;
-  }
-  return Eigen::MatrixXd(0.5 * (gamma + gamma.transpose()).eval());
+  return stage1_moments(sm).gamma_for_ml2s(se_weighted);
 }
 
 post_expected<Eigen::MatrixXd>
