@@ -1,8 +1,7 @@
 # FINPML first stage for two-stage estimation
 
 Status: accepted plan, frontier only (2026-11-23). Not part of ordinary
-`magmaan()` policy; adoption there needs recorded evidence. Board: TASK-178
-
+`magmaan()` policy; adoption there needs recorded evidence. Board: TASK-178.
 
 ## Purpose
 
