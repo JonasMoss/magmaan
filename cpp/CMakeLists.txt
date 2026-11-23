@@ -125,6 +125,7 @@ add_library(magmaan STATIC
   src/estimate/fiml_robust.cpp
   src/estimate/fiml_measures.cpp
   src/estimate/fiml_stage1.cpp
+  src/estimate/finpml.cpp
   src/estimate/fiml_stage2.cpp
   src/estimate/fiml_two_stage.cpp
   src/estimate/fiml_profile.cpp

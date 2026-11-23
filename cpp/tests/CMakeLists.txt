@@ -91,6 +91,7 @@ set(MAGMAAN_ESTIMATE_TEST_SOURCES
   unit/fcsem_ml_test.cpp
   unit/fiml_test.cpp
   unit/saturated_em_moments_test.cpp
+  unit/finpml_test.cpp
   unit/pairwise_gls_test.cpp
   unit/communality_test.cpp
   unit/ml_numerics_test.cpp
