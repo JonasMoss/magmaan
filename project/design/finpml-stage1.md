@@ -2,7 +2,7 @@
 
 Status: accepted plan, frontier only (2026-11-23). Not part of ordinary
 `magmaan()` policy; adoption there needs recorded evidence. Board: TASK-178
-and its subtasks.
+
 
 ## Purpose
 
@@ -124,9 +124,10 @@ Rough, to be measured: `p = 3`, `n = 2000`, a three-radius path plus Gamma in
 under 0.1 s (the R reference takes about 3 s); `p = 8`, `n = 300` in under
 1 s.
 
-## Lanes
+## Execution
 
-1. A.1-A.4 (core and solvers).
-2. A.5 and C.1-C.3 (influence and validation); after lane 1.
-3. B (Stage-2 view and ML2S parity gate); parallel with lane 1.
-4. D (R surface); after lanes 1-3.
+One card, TASK-178, implemented by a single lane (gpt-6.2-sol, medium
+reasoning) in the order A.1-A.4, A.5, B, D, with validation C throughout.
+Reference fixtures from the author's R implementation are copied to
+`cpp/tests/fixtures/finpml/`; comparisons use each fixture's exact
+multiplier, because the reference's fixed-radius step only interpolates.
