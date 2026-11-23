@@ -339,7 +339,9 @@ if (requireNamespace("semTests", quietly = TRUE) &&
   # per eigenvalue (~6% in trace) and the nested tails by ~4e-4 absolute, which
   # an absolute p-value tolerance hides completely once the p-values are
   # themselves ~1e-4. Matching the convention takes this grid from 4.3e-4 to
-  # 2.5e-9, so the tolerance below has real teeth in the tail.
+  # 2.5e-9, so the tolerance below has real teeth in the tail. semTests 2.0.0
+  # changed its own default to a weighted map, so both sides name delta
+  # explicitly (TASK-179).
   tab_nested_parity <- fmg_nested(fit, fit_h0_parity, data = df,
                                   tests = nested_parity_tests,
                                   A.method = "delta")
@@ -347,7 +349,7 @@ if (requireNamespace("semTests", quietly = TRUE) &&
     match(nested_parity_tests, tab_nested_parity$label)], nested_parity_tests)
   pv_nested_s <- stats::setNames(vapply(nested_parity_tests, function(test) {
     unname(semTests::pvalues_nested(lav_h0, lav_h1, method = "2000",
-                                    tests = test)[[1L]])
+                                    tests = test, A.method = "delta")[[1L]])
   }, numeric(1L)), nested_parity_tests)
   stopifnot(max(abs(pv_nested_m - pv_nested_s)) < 1e-7)
   cat(sprintf("Nested FMG ML/RLS vs semTests parity: ok (max|d| = %.1e)\n",
