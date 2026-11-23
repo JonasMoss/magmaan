@@ -95,7 +95,9 @@ struct Problem {
   MatrixXd penalty;
 };
 
-void add_band(MatrixXd& band, const BasisRow& row, const MatrixXd& block,
+template <class Derived>
+void add_band(MatrixXd& band, const BasisRow& row,
+              const Eigen::MatrixBase<Derived>& block,
               Index d, Index offset) {
   for (Index j = 0; j < 4; ++j) {
     for (Index i = j; i < 4; ++i) {
@@ -278,14 +280,26 @@ fit_expected<Problem> prepare(const data::RawData& raw, Index u_col,
   return out;
 }
 
+template <int P>
+using Precision = Eigen::Matrix<double, P, P>;
+
+template <int P>
+using Mean = Eigen::Matrix<double, P, 1>;
+
+template <int P>
+constexpr int natural_dim = P == Eigen::Dynamic ? Eigen::Dynamic : P + P * (P + 1) / 2;
+
+template <int P>
+using Natural = Eigen::Matrix<double, natural_dim<P>, 1>;
+
+template <int P>
 struct Conditional {
-  VectorXd mean;
-  MatrixXd covariance;
-  MatrixXd precision;
-  double logdet;
+  Mean<P> mean;
+  Precision<P> covariance;
 };
 
-double logdet(const Eigen::LLT<MatrixXd>& llt) {
+template <class Matrix>
+double logdet(const Eigen::LLT<Matrix>& llt) {
   return 2 * llt.matrixLLT().diagonal().array().log().sum();
 }
 
@@ -295,15 +309,16 @@ VectorXd natural(const Problem& p, const BasisRow& row, const VectorXd& theta) {
   return coefficients * row.value;
 }
 
-Conditional conditional(const Problem& p, const VectorXd& eta,
-                        MatrixXd precision, const Eigen::LLT<MatrixXd>& llt) {
-  MatrixXd S = llt.solve(MatrixXd::Identity(p.p, p.p));
-  VectorXd m = S * eta.head(p.p);
-  return {std::move(m), std::move(S), std::move(precision), logdet(llt)};
+template <int P, class Eta>
+Conditional<P> conditional(const Problem& p, const Eigen::MatrixBase<Eta>& eta,
+                            const Eigen::LLT<Precision<P>>& llt) {
+  return {llt.solve(eta.head(p.p)),
+          llt.solve(Precision<P>::Identity(p.p, p.p))};
 }
 
-VectorXd residual_score(const Problem& p, const Conditional& cond, Index i) {
-  VectorXd out(p.d);
+template <int P>
+Natural<P> residual_score(const Problem& p, const Conditional<P>& cond, Index i) {
+  Natural<P> out(p.d);
   out.head(p.p) = p.v.row(i).transpose() - cond.mean;
   for (Index k = 0; k < p.d - p.p; ++k) {
     const auto& [r, c] = p.entries[size(k)];
@@ -314,10 +329,12 @@ VectorXd residual_score(const Problem& p, const Conditional& cond, Index i) {
   return out;
 }
 
-MatrixXd sufficient_covariance(const Problem& p, const Conditional& cond) {
+template <int P>
+Eigen::Matrix<double, natural_dim<P>, natural_dim<P>>
+sufficient_covariance(const Problem& p, const Conditional<P>& cond) {
   const auto& S = cond.covariance;
   const auto& m = cond.mean;
-  MatrixXd C(p.d, p.d);
+  Eigen::Matrix<double, natural_dim<P>, natural_dim<P>> C(p.d, p.d);
   C.topLeftCorner(p.p, p.p) = S;
   for (Index k = 0; k < p.d - p.p; ++k) {
     const auto [i, j] = p.entries[size(k)];
@@ -336,8 +353,9 @@ MatrixXd sufficient_covariance(const Problem& p, const Conditional& cond) {
   return C;
 }
 
-MatrixXd precision_matrix(const Problem& p, const VectorXd& eta) {
-  MatrixXd precision(p.p, p.p);
+template <int P, class Eta>
+Precision<P> precision_matrix(const Problem& p, const Eigen::MatrixBase<Eta>& eta) {
+  Precision<P> precision(p.p, p.p);
   for (Index k = 0; k < p.d - p.p; ++k) {
     const auto [i, j] = p.entries[size(k)];
     precision(i, j) = precision(j, i) = eta(p.p + k);
@@ -368,7 +386,8 @@ struct Evaluation {
   MatrixXd hessian;
 };
 
-Evaluation evaluate(const Problem& p, const VectorXd& theta, double lambda,
+template <int P>
+Evaluation evaluate_impl(const Problem& p, const VectorXd& theta, double lambda,
                     bool derivatives) {
   Evaluation out;
   // The closed-form coefficients span the exact penalty null space.
@@ -380,18 +399,22 @@ Evaluation evaluate(const Problem& p, const VectorXd& theta, double lambda,
     out.hessian = lambda * p.penalty;
   }
   const Index q = p.d - p.p;
-  const MatrixXd identity = MatrixXd::Identity(p.p, p.p);
+  constexpr int q_fixed = P == Eigen::Dynamic ? Eigen::Dynamic : natural_dim<P> - P;
+  const Precision<P> identity = Precision<P>::Identity(p.p, p.p);
+  const Precision<P> floor = p.floor;
   for (Index i = 0; i < p.u.size(); ++i) {
     const auto& row = p.basis[size(i)];
-    const VectorXd eta = natural(p, row, theta);
-    MatrixXd L = precision_matrix(p, eta);
-    Eigen::LLT<MatrixXd> llt_floor(L - p.floor);
+    const Eigen::Map<const Eigen::Matrix<double, natural_dim<P>, 4>> coefficients(
+        theta.data() + row.first * p.d, p.d, 4);
+    const Natural<P> eta = coefficients * row.value;
+    Precision<P> L = precision_matrix<P>(p, eta);
+    Eigen::LLT<Precision<P>> llt_floor(L - floor);
     if (llt_floor.info() != Eigen::Success) return out;
     out.barrier += logdet(llt_floor);
-    VectorXd score = VectorXd::Zero(p.d);
+    Natural<P> score = Natural<P>::Zero(p.d);
     if (derivatives) {
-      const MatrixXd Q = llt_floor.solve(identity);
-      MatrixXd curvature(q, q);
+      const Precision<P> Q = llt_floor.solve(identity);
+      Eigen::Matrix<double, q_fixed, q_fixed> curvature(q, q);
       for (Index k = 0; k < q; ++k) {
         const auto [a, b] = p.entries[size(k)];
         const double weight = p.options.mu * p.entries[size(k)].weight();
@@ -405,19 +428,20 @@ Evaluation evaluate(const Problem& p, const VectorXd& theta, double lambda,
       add_band(out.hessian, row, curvature, p.d, p.p);
     }
     if (p.observed[size(i)]) {
-      Eigen::LLT<MatrixXd> llt(L);
+      const Eigen::LLT<Precision<P>> llt(L);
       if (llt.info() != Eigen::Success) return out;
-      const auto cond = conditional(p, eta, std::move(L), llt);
-      const VectorXd r = p.v.row(i).transpose() - cond.mean;
-      out.loglik += 0.5 * (cond.logdet - r.dot(cond.precision * r)
+      const Mean<P> m = llt.solve(eta.head(p.p));
+      const Mean<P> r = p.v.row(i).transpose() - m;
+      out.loglik += 0.5 * (logdet(llt) - r.dot(L * r)
           - static_cast<double>(p.p) * std::log(2.0 * std::numbers::pi));
       if (derivatives) {
+        const Conditional<P> cond{m, llt.solve(identity)};
         add_band(out.hessian, row, sufficient_covariance(p, cond), p.d, 0);
         score += residual_score(p, cond, i);
       }
     }
     if (derivatives) {
-      Eigen::Map<MatrixXd> local(out.gradient.data() + row.first * p.d, p.d, 4);
+      Eigen::Map<Eigen::Matrix<double, natural_dim<P>, 4>> local(out.gradient.data() + row.first * p.d, p.d, 4);
       local.noalias() -= score * row.value.transpose();
     }
   }
@@ -425,6 +449,14 @@ Evaluation evaluate(const Problem& p, const VectorXd& theta, double lambda,
                        0.5 * lambda * out.J;
   if (std::isfinite(value)) out.objective = value;
   return out;
+}
+
+Evaluation evaluate(const Problem& p, const VectorXd& theta, double lambda,
+                    bool derivatives) {
+  // Stack-allocate the natural parameters and curvature on the three-variable
+  // path. Both branches use the same likelihood and band assembly.
+  return p.p == 3 ? evaluate_impl<3>(p, theta, lambda, derivatives)
+                  : evaluate_impl<Eigen::Dynamic>(p, theta, lambda, derivatives);
 }
 
 SparseMatrix sparse_band(const MatrixXd& band) {
@@ -448,8 +480,8 @@ struct Solution {
 fit_expected<Solution> penalized(const Problem& p, double lambda,
                                  VectorXd theta) {
   Factor factor;
+  auto cur = evaluate(p, theta, lambda, true);
   for (int iter = 0; iter <= 100; ++iter) {
-    auto cur = evaluate(p, theta, lambda, true);
     if (!std::isfinite(cur.objective) || !cur.gradient.allFinite()) {
       return fail(FitError::Kind::NonFiniteObjective, "nonfinite Newton iterate");
     }
@@ -468,12 +500,13 @@ fit_expected<Solution> penalized(const Problem& p, double lambda,
     bool moved = false;
     for (double alpha = 1.0; alpha >= 1e-12; alpha *= 0.5) {
       VectorXd trial = theta + alpha * step;
-      const auto next = evaluate(p, trial, lambda, false);
+      auto next = evaluate(p, trial, lambda, alpha == 1.0);
       // At rounding precision use the Newton decrement as the tie-break.
       const double rounding = 8 * std::numeric_limits<double>::epsilon() *
                               std::max(1.0, std::abs(cur.objective));
       if (next.objective <= cur.objective + 1e-4 * alpha * slope + rounding) {
         theta = std::move(trial);
+        cur = alpha == 1.0 ? std::move(next) : evaluate(p, theta, lambda, true);
         moved = true;
         break;
       }
@@ -596,12 +629,12 @@ fit_expected<FinpmlStage1> result(const Problem& p, const Solution& s, double C)
     const VectorXd eta = zero
         ? VectorXd(p.null_natural.col(0) + p.u(i) * p.null_natural.col(1))
         : natural(p, row, s.theta);
-    MatrixXd L = precision_matrix(p, eta);
+    MatrixXd L = precision_matrix<Eigen::Dynamic>(p, eta);
     const Eigen::LLT<MatrixXd> llt(L);
     if (llt.info() != Eigen::Success) {
       return fail(FitError::Kind::NonPositiveDefiniteSigma, "invalid fitted precision");
     }
-    const auto cond = conditional(p, eta, std::move(L), llt);
+    const auto cond = conditional(p, eta, llt);
     const MatrixXd covariance = sufficient_covariance(p, cond);
     VectorXd mean(r);
     mean(0) = p.u(i);
@@ -735,7 +768,9 @@ fit_expected<Solution> refine(const Problem& p, double target,
   Solution current = std::abs(lo.eval.J - target) < std::abs(hi.eval.J - target)
       ? lo : hi;
   for (int iter = 0; iter < 100; ++iter) {
-    if (std::abs(current.eval.J - target) <= 2e-12 * target) return current;
+    // Keep a margin below the 1e-10 roughness accuracy contract without
+    // chasing changes smaller than the accuracy of the inner Newton solve.
+    if (std::abs(current.eval.J - target) <= 2e-11 * target) return current;
     if (current.eval.J > target) lo = current;
     else hi = current;
 
@@ -745,12 +780,15 @@ fit_expected<Solution> refine(const Problem& p, double target,
     const Factor factor(sparse_band(current.eval.hessian));
     const auto& rough = current.eval.roughness_gradient;
     const double slope = -2 * current.lambda * rough.dot(factor.solve(rough));
-    double x = std::log(current.lambda) + (target - current.eval.J) / slope;
+    const double log_lambda = std::log(current.lambda);
+    double x = log_lambda + (target - current.eval.J) / slope;
     if (!std::isfinite(x) || x <= a || x >= b) {
       x = a + width * (lo.eval.J - target) / (lo.eval.J - hi.eval.J);
       if (x < a + 0.1 * width || x > b - 0.1 * width) x = std::midpoint(a, b);
     }
-    auto solved = penalized(p, std::exp(x), current.theta);
+    const double lambda = std::exp(x);
+    if (lambda <= lo.lambda || lambda >= hi.lambda) break;
+    auto solved = penalized(p, lambda, current.theta);
     if (!solved) return std::unexpected(solved.error());
     current = std::move(*solved);
   }
