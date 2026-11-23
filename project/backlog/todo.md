@@ -1050,6 +1050,19 @@ The ordinary package does not expose MI in this release; the
 Work here proceeds when convenient or when a release item needs it; none of it
 gates a release unless an exit criterion names it.
 
+### FINPML first stage (frontier)
+
+- [ ] **M/L — FINPML first stage for two-stage estimation (TASK-178).**
+  Block-MAR first stage: maximum likelihood for the conditional law of the
+  incomplete block given a scalar always-observed variable, normal in the
+  block with smooth natural parameters inside a roughness ball whose null
+  space is FIML's model (radius zero is saturated FIML). Stage 2 reuses ML2S
+  inference through a shared `Stage1Moments` view. Plan, contracts and lanes:
+  [finpml-stage1.md](../design/finpml-stage1.md). Frontier only. **Check:**
+  radius zero equals saturated EM (moments and influence rows), positive
+  radii match frozen reference fixtures, ML2S bit-identical after the view
+  refactor.
+
 ### Inference interface follow-ups
 
 - [ ] **S/M — compose the planned LR interval interface.** Ordinary
