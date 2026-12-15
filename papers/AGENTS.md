@@ -5,11 +5,12 @@ Repo-local rules for magmaan paper subprojects. Sibling to
 folders rendered as one Quarto report; papers are LaTeX manuscripts with their
 own studies, code, supplement, and kept results.
 
-Each paper folder is **its own independent git repository**, nested inside
-the magmaan working copy. The outer magmaan repo ignores `papers/*` except
-this convention doc, `CLAUDE.md`, and `STYLE.md`. Submodules are not used; a
-paper that is ready to archive can be pushed to its own remote (Zenodo, OSF
-mirror, GitHub) without touching magmaan.
+Paper sources do **not** live in the magmaan repository. They are kept in the
+author's separate private research repository (under `sem/papers/`), and on
+the maintainer's machine each `papers/<slug>` is a symlink into that checkout
+(`papers/_archive` likewise). The magmaan repo ignores `papers/*` except this
+convention doc, `CLAUDE.md`, and `STYLE.md`. Commit paper work in the research
+repository, never in magmaan. Submodules are not used.
 
 **Papers are private** (see "Dependency layering" in the root `AGENTS.md`).
 Nothing outside a paper references it: no experiment, test, benchmark, core
@@ -28,12 +29,14 @@ test, benchmark, and paper code still must not depend on the archive.
 
 Papers use the collection-wide layout `paper-project-structure/0.2`, defined in
 `00_paper-writing/docs/contracts/paper-project-structure.md` next to this
-checkout. Create a paper from the magmaan root with the scaffold, which also
-gives it its own repository:
+checkout. Create a paper in the research checkout (the parent folder of this magmaan
+checkout), drop the repository the scaffold creates, and link it here:
 
 ```sh
 ../00_paper-writing/tools/scaffold-paper.rb \
-  --slug <slug> --title "Working Title" --output papers/<slug>
+  --slug <slug> --title "Working Title" --output ../sem/papers/<slug>
+rm -rf ../sem/papers/<slug>/.git
+ln -s ../../sem/papers/<slug> papers/<slug>
 ```
 
 ```text

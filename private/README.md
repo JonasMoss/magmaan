@@ -2,9 +2,10 @@
 
 magmaan's repository holds magmaan: the library, its bindings, tests,
 fixtures, experiments, benchmarks and maintainer docs. Everything else that
-grows up around it lives here, one project per folder, each folder its **own
-independent git repository** (the same pattern as `papers/`). This README is the
-only tracked file; `private/*` is gitignored.
+grows up around it lives here, one project per folder. Like `papers/`, the projects are kept in
+the author's separate private research repository (under `sem/private/`); on the
+maintainer's machine each `private/<name>` is a symlink into that checkout.
+This README is the only tracked file; `private/*` is gitignored.
 
 Typical residents:
 
@@ -22,9 +23,9 @@ Rules:
   A private project may use magmaan freely.
 - **Never tracked by magmaan.** `cpp/tests/tools/check_tracked_files.sh` fails if
   anything under `private/` other than this README is staged.
-- **Its own remote, or none.** Push a project to its own private remote if it
-  needs a backup or collaborators; it never travels with magmaan.
+- **Committed in the research repository**, never in magmaan.
 
 When a project is split out of magmaan, extract it with its history
-(`git filter-repo --subdirectory-filter <path>` on a scratch clone) and move the
-resulting `.git` into `private/<name>/`.
+(`git filter-repo --subdirectory-filter <path>` on a scratch clone), fold it into
+the research repository under `sem/private/<name>/` (its `tools/fold.sh` does this),
+and symlink it here.
